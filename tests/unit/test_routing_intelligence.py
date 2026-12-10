@@ -1,26 +1,26 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.app.intelligence.intelligence import RoutingIntelligenceLayer
+from src.app.intelligence.intelligence import (
+    RoutingIntelligenceLayer,
+    _CLASSIFICATION_QUESTIONS,
+)
 
 
-def make_classify_response(content: str):
-    response = MagicMock()
-    response.choices = [MagicMock(message=MagicMock(content=content))]
-    return response
+def make_laya_result(category: str):
+    return {"answers": {"category": {"choice": category}}}
 
 
 def make_layer(embedding_repo=None, vector_cache_repo=None, classify_response=None, classify_concurrency=1):
-    # Bypass __init__ entirely - it spawns a real llama-server subprocess and
-    # blocks until it's ready, which has no place in a fast unit test.
+    # Bypass __init__ so unit tests never load the real Laya weights from disk/Hub.
     layer = RoutingIntelligenceLayer.__new__(RoutingIntelligenceLayer)
     layer.embedding_model_repo = embedding_repo or AsyncMock()
     layer.vector_cache_repo = vector_cache_repo or AsyncMock()
-    layer.client = AsyncMock()
+    layer.agent = MagicMock()
     layer._available = True
     layer._classify_semaphore = asyncio.Semaphore(classify_concurrency)
     if classify_response is not None:
-        layer.client.chat.completions.create.return_value = make_classify_response(classify_response)
+        layer.agent.predict.return_value = make_laya_result(classify_response)
     return layer
 
 
@@ -36,7 +36,7 @@ async def test_classify_returns_a_cache_hit_as_the_plain_category_string():
     result = await layer.classify("solve this equation")
 
     assert result == "REASONING"
-    layer.client.chat.completions.create.assert_not_called()
+    layer.agent.predict.assert_not_called()
 
 
 async def test_classify_returns_a_plain_string_on_a_cache_miss_and_caches_it():
@@ -49,34 +49,29 @@ async def test_classify_returns_a_plain_string_on_a_cache_miss_and_caches_it():
     result = await layer.classify("write me a poem")
 
     assert result == "CREATIVE"
+    layer.agent.predict.assert_called_once_with("write me a poem", _CLASSIFICATION_QUESTIONS)
     vector_cache_repo.save.assert_awaited_once_with(
         "embedding-vector", "intelligence_classifier_cache", "write me a poem", "CREATIVE"
     )
 
 
-async def test_classify_sends_the_grammar_as_an_extension_field():
-    """llama-server's OpenAI-compatible endpoint accepts `grammar` as a
-    non-standard extension field via extra_body - not a typed SDK param."""
+async def test_classify_still_works_when_vector_cache_is_unavailable():
     embedding_repo = AsyncMock()
     embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
     vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = None
-    layer = make_layer(embedding_repo, vector_cache_repo, classify_response="SIMPLE")
+    vector_cache_repo.search.side_effect = RuntimeError("qdrant down")
+    layer = make_layer(embedding_repo, vector_cache_repo, classify_response="CODE")
 
-    await layer.classify("what is the capital of Japan?")
+    result = await layer.classify("fix this traceback")
 
-    _, kwargs = layer.client.chat.completions.create.call_args
-    assert kwargs["extra_body"] == {"grammar": 'root ::= "SIMPLE" | "CODE" | "REASONING" | "CREATIVE"'}
-    assert kwargs["max_tokens"] == 10
+    assert result == "CODE"
+    layer.agent.predict.assert_called_once_with("fix this traceback", _CLASSIFICATION_QUESTIONS)
+    vector_cache_repo.save.assert_not_awaited()
 
 
-async def test_classify_caps_concurrent_llm_calls_to_the_configured_limit():
-    """Regression test: llama-server threads a single generation across all
-    available cores, so on a small box (2 vCPU, the box this was diagnosed
-    on) letting concurrent classify() calls pile on top of each other isn't
-    real parallelism - it's cores thrashing between requests. Confirmed in
-    production as CPU p99 99.9% and every "smart" request timing out under
-    chaos load. classify() must bound how many LLM calls run at once."""
+async def test_classify_caps_concurrent_laya_calls_to_the_configured_limit():
+    """classify() bounds concurrent Laya forward passes via _classify_semaphore
+    and runs them off the event loop in an executor."""
     embedding_repo = AsyncMock()
     embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
     vector_cache_repo = AsyncMock()
@@ -85,16 +80,19 @@ async def test_classify_caps_concurrent_llm_calls_to_the_configured_limit():
 
     concurrent_calls = 0
     max_concurrent = 0
+    lock = __import__("threading").Lock()
 
-    async def fake_create(**kwargs):
+    def fake_predict(prompt, questions):
         nonlocal concurrent_calls, max_concurrent
-        concurrent_calls += 1
-        max_concurrent = max(max_concurrent, concurrent_calls)
-        await asyncio.sleep(0.05)
-        concurrent_calls -= 1
-        return make_classify_response("SIMPLE")
+        with lock:
+            concurrent_calls += 1
+            max_concurrent = max(max_concurrent, concurrent_calls)
+        __import__("time").sleep(0.03)
+        with lock:
+            concurrent_calls -= 1
+        return make_laya_result("SIMPLE")
 
-    layer.client.chat.completions.create.side_effect = fake_create
+    layer.agent.predict.side_effect = fake_predict
 
     await asyncio.gather(*(layer.classify(f"query {i}") for i in range(5)))
 
@@ -102,8 +100,6 @@ async def test_classify_caps_concurrent_llm_calls_to_the_configured_limit():
 
 
 async def test_classify_respects_a_higher_configured_concurrency_cap():
-    """The cap is configurable (TOLLGATE_CLASSIFIER_CONCURRENCY) for boxes
-    with real spare cores - this isn't a hardcoded always-serialize."""
     embedding_repo = AsyncMock()
     embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
     vector_cache_repo = AsyncMock()
@@ -112,38 +108,50 @@ async def test_classify_respects_a_higher_configured_concurrency_cap():
 
     concurrent_calls = 0
     max_concurrent = 0
+    lock = __import__("threading").Lock()
 
-    async def fake_create(**kwargs):
+    def fake_predict(prompt, questions):
         nonlocal concurrent_calls, max_concurrent
-        concurrent_calls += 1
-        max_concurrent = max(max_concurrent, concurrent_calls)
-        await asyncio.sleep(0.05)
-        concurrent_calls -= 1
-        return make_classify_response("SIMPLE")
+        with lock:
+            concurrent_calls += 1
+            max_concurrent = max(max_concurrent, concurrent_calls)
+        __import__("time").sleep(0.05)
+        with lock:
+            concurrent_calls -= 1
+        return make_laya_result("SIMPLE")
 
-    layer.client.chat.completions.create.side_effect = fake_create
+    layer.agent.predict.side_effect = fake_predict
 
     await asyncio.gather(*(layer.classify(f"query {i}") for i in range(5)))
 
     assert max_concurrent == 3
 
 
-def test_init_degrades_gracefully_instead_of_crashing_when_the_binary_cant_start():
-    """A missing/broken llama-server binary must degrade "smart" routing,
-    not take down the whole gateway - every chat request goes through
-    RouterRepository, which hard-depends on this class."""
+def test_init_loads_and_warms_up_laya_at_startup():
+    repo_factory = MagicMock()
+    repo_factory.get_repo.return_value = AsyncMock()
+    fake_agent = MagicMock()
+
+    with patch("src.app.intelligence.intelligence.laya.load", return_value=fake_agent) as mock_load:
+        layer = RoutingIntelligenceLayer(repo_factory)
+
+    mock_load.assert_called_once()
+    fake_agent.predict.assert_called_once_with("warm up", _CLASSIFICATION_QUESTIONS)
+    assert layer.available is True
+    assert layer.agent is fake_agent
+
+
+def test_init_degrades_gracefully_instead_of_crashing_when_laya_fails_to_load():
+    """A missing/broken Laya load must degrade "smart" routing, not take down the
+    whole gateway - RouterRepository depends on this class."""
     repo_factory = MagicMock()
     repo_factory.get_repo.return_value = AsyncMock()
 
-    with patch(
-        "src.app.intelligence.intelligence.subprocess.Popen",
-        side_effect=FileNotFoundError("no such file or directory"),
-    ):
+    with patch("src.app.intelligence.intelligence.laya.load", side_effect=RuntimeError("offline")):
         layer = RoutingIntelligenceLayer(repo_factory)
 
-    assert layer._available is False
-    assert layer.client is None
-    assert layer._server_process is None
+    assert layer.available is False
+    assert layer.agent is None
 
 
 async def test_classify_falls_back_to_simple_when_classifier_unavailable():
@@ -153,7 +161,7 @@ async def test_classify_falls_back_to_simple_when_classifier_unavailable():
     vector_cache_repo.search.return_value = None
     layer = make_layer(embedding_repo, vector_cache_repo)
     layer._available = False
-    layer.client = None
+    layer.agent = None
 
     result = await layer.classify("write me a poem")
 
@@ -161,39 +169,27 @@ async def test_classify_falls_back_to_simple_when_classifier_unavailable():
 
 
 async def test_classify_still_serves_cache_hits_when_classifier_unavailable():
-    """A cache hit never touches the subprocess at all, so it should keep
-    working even while the classifier itself is down."""
+    """A cache hit never touches Laya at all, so it should keep working even when
+    the classifier failed to initialize."""
     embedding_repo = AsyncMock()
     embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
     vector_cache_repo = AsyncMock()
     vector_cache_repo.search.return_value = "REASONING"
     layer = make_layer(embedding_repo, vector_cache_repo)
     layer._available = False
-    layer.client = None
+    layer.agent = None
 
     result = await layer.classify("solve this equation")
 
     assert result == "REASONING"
 
 
-def test_shutdown_is_a_noop_when_the_server_never_started():
+def test_shutdown_clears_agent_and_marks_unavailable():
     layer = RoutingIntelligenceLayer.__new__(RoutingIntelligenceLayer)
-    layer._server_process = None
+    layer.agent = MagicMock()
+    layer._available = True
 
-    layer.shutdown()  # must not raise
+    layer.shutdown()
 
-
-def test_init_stops_a_server_that_started_but_never_became_ready():
-    """Regression test: a llama-server that timed out was left running, holding
-    port 8091, so the next gateway start failed with "couldn't bind"."""
-    repo_factory = MagicMock()
-    repo_factory.get_repo.return_value = AsyncMock()
-    server_process = MagicMock()
-
-    with patch("src.app.intelligence.intelligence.subprocess.Popen", return_value=server_process), \
-         patch.object(RoutingIntelligenceLayer, "_wait_until_ready", side_effect=TimeoutError("not ready in 30s")):
-        layer = RoutingIntelligenceLayer(repo_factory)
-
-    server_process.terminate.assert_called_once()
-    assert layer._available is False
-    assert layer._server_process is None
+    assert layer.agent is None
+    assert layer.available is False

@@ -60,8 +60,8 @@ Tollgate resolves `"cheap"` → the lowest-cost model that is configured and cur
                                               │                │
                                               │   ┌────────────▼──────────────┐
                                               │   │  ROUTING INTELLIGENCE     │
-                                              │   │  llama-server (subprocess)│
-                                              │   │  Qwen2.5-1.5B Q4_K_M      │
+                                              │   │  Laya (in-process)        │
+                                              │   │  ModernBERT encoder       │
                                               │   │  SIMPLE / CODE /          │
                                               │   │  REASONING / CREATIVE     │
                                               │   │  answers cached in Qdrant │
@@ -106,7 +106,7 @@ Cache hits skip the LLM entirely. Semantic cache catches paraphrased duplicates 
 |---|---|
 | `"fast"` | Lowest latency EMA among models not currently benched |
 | `"cheap"` | Lowest average input/output price from `src/router/core/pricing.py`, among configured, non-benched models |
-| `"smart"` | A local Qwen2.5-1.5B model classifies the prompt into `SIMPLE` / `CODE` / `REASONING` / `CREATIVE`; each category has a preference list of models (`src/router/core/smart.py`) |
+| `"smart"` | An in-process Laya ModernBERT classifier categorizes the prompt into `SIMPLE` / `CODE` / `REASONING` / `CREATIVE`; each category has a preference list of models (`src/router/core/smart.py`) |
 
 Every completed request feeds an Exponential Moving Average (EMA) of latency per model:
 
@@ -128,7 +128,7 @@ When a provider call fails, the model is **benched** with a TTL — 600s for aut
 | Exact cache | Redis 7 |
 | Semantic cache | Qdrant (gRPC) |
 | Embeddings | model2vec (`minishlab/potion-base-8M`) |
-| Prompt classifier | llama.cpp `llama-server` + Qwen2.5-1.5B-Instruct (Q4_K_M GGUF) |
+| Prompt classifier | Laya (`convaiinnovations/laya` ModernBERT encoder, in-process) |
 | Job queue | Redis Streams (consumer groups, dead-letter stream) |
 | LLM SDKs | `openai`, `anthropic`, `google-genai` |
 | Auth | Bearer tokens in Redis + token-bucket rate limiting |
@@ -146,8 +146,7 @@ When a provider call fails, the model is **benched** with a TTL — 600s for aut
 - Python 3.14
 - A reachable **Redis** and **Qdrant** — local, Docker, or managed (ElastiCache, Redis Cloud, Qdrant Cloud all work)
 - At least one provider API key (OpenAI / Anthropic / Gemini) **or** a self-hosted OpenAI-compatible endpoint
-- For a non-Docker install: `git`, `cmake` and a C/C++ compiler — `tollgate init` compiles `llama-server` from source
-- ~1 GB of disk for the classifier model, plus RAM to hold it (see [Limitations](#limitations))
+- ~1 GB of disk for the Laya classifier model, plus RAM to hold it (see [Limitations](#limitations))
 
 ### Option A — Docker (recommended)
 
@@ -179,12 +178,12 @@ tollgate start          # serves on 0.0.0.0:13000
 
 | Step | What happens |
 |---|---|
-| 1. Routing intelligence model | Downloads `qwen2.5-1.5b-instruct-q4_k_m.gguf` (~1 GB, once) |
-| 2. Routing intelligence server | Clones llama.cpp at a pinned commit and builds `llama-server` for your CPU |
-| 3. Services | Redis + Qdrant host/port/password/TLS. On localhost it tries to start them for you |
-| 4. Admin credentials | Username (encrypted) + password (hashed) — needed to create or revoke tokens and change config |
-| 5. Providers | Pick providers, paste API keys (encrypted), add self-hosted endpoints, choose a default model |
-| 6. Rate limiting | Sustained req/s and burst multiplier |
+| 1. Routing intelligence model | Downloads and caches the `laya` routing classifier (`convaiinnovations/laya`, once) |
+| 2. Services | Redis + Qdrant host/port/password/TLS. On localhost it tries to start them for you |
+| 3. Admin credentials | Username (encrypted) + password (hashed) — needed to create or revoke tokens and change config |
+| 4. Providers | Pick providers, paste API keys (encrypted), add self-hosted endpoints, choose a default model |
+| 5. Rate limiting | Sustained req/s and burst multiplier |
+| 6. Backpressure | Max concurrent requests in flight before returning `503 overloaded` |
 | 7. Finalize | Writes `config.yaml` and the `.tollgate.key` encryption key (mode `600`) atomically |
 
 Re-running `tollgate init` on a configured machine asks for the admin credentials first. To tweak one setting instead:
@@ -333,9 +332,10 @@ The session token is an admin token valid for 12 hours: use it as the bearer tok
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TOLLGATE_DATA_DIR` | `src/app/intelligence/` | Where the classifier model and `llama-server` live (`/data/intelligence` in Docker) |
+| `TOLLGATE_LAYA_MODEL` | `convaiinnovations/laya` | Optional HuggingFace repo ID or local path for the Laya classifier |
+| `HF_HOME` | HuggingFace default | Where Laya model weights are cached (`/data/huggingface` in Docker) |
 | `TOLLGATE_APP_DIR` | `.` | Where `main.py` is found by `tollgate start` |
-| `TOLLGATE_CLASSIFIER_CONCURRENCY` | `1` | Max concurrent classifier calls. Raise only on boxes with spare cores |
+| `TOLLGATE_CLASSIFIER_CONCURRENCY` | `1` | Max concurrent Laya classifier calls. Raise on boxes with spare cores/GPU |
 
 ### Running tests
 
@@ -362,19 +362,18 @@ The chaos run was taken *before* the classifier concurrency cap (`TOLLGATE_CLASS
 
 ### Load limits
 
-1. **One process, one event loop.** `tollgate start` runs a single uvicorn worker. Request handling, the Redis Streams worker and embedding calls all share it. Rate limits are now shared through Redis, but two things still stop you from simply adding workers on one host: the classifier's fixed port (see 4), and each worker resetting the shared `in_flight` counter to 0 when it starts.
+1. **One process, one event loop.** `tollgate start` runs a single uvicorn worker. Request handling, the Redis Streams worker and embedding calls all share it. Rate limits are now shared through Redis, though each worker currently resets the shared `in_flight` counter to 0 when it starts and holds its own in-process copy of the Laya weights.
 2. **Rate-limit buckets live in Redis.** One token bucket per team:name, taken atomically by a Lua script using Redis's clock, so every worker and instance shares the same limit and buckets survive restarts. If Redis can't be reached for the limit check, the request is let through rather than failed.
-3. **`"smart"` routing is CPU-bound and serialized.** On a classifier cache miss, the prompt goes to a 1.5B model on CPU, one at a time by default. On a small box, concurrent `"smart"` traffic queues behind it. That's what drove the 60s timeouts in the chaos run. Classifier answers are cached in Qdrant (similarity ≥ 0.7), so repeat-ish prompts skip it.
-4. **Each process spawns its own `llama-server` on fixed port 8091.** A second instance on the same host can't start its classifier and drops to "degraded" mode, where every `"smart"` request routes as `SIMPLE`.
-5. **Every request pays for an embedding.** When the exact cache misses, the semantic lookup runs, even if the request didn't set `cache_type`. model2vec runs on the default thread pool, so it competes for CPU with everything else. `"smart"` computes a second embedding for the classifier cache.
-6. **Provider throttling reduces your choices.** A provider `429` benches that model for 30s. Under sustained load, models get benched faster than they come back. Once none are left, policy requests get `503 no_model_available` with a `Retry-After` until the first model is back (they used to get a `404`, which was most of the failures in the chaos and cache-stress runs). Requests still fail during that window; Tollgate doesn't queue them.
-7. **Fallback goes one level deep.** If the fallback model also fails, the error goes straight back to the client.
-8. **Background jobs can be dropped.** Each stream is capped at ~1,000 entries (`MAXLEN ~1000`) and one consumer works through them in batches of 10. Under heavy write load, unprocessed cache and analytics jobs can be trimmed before they're handled. Jobs that fail 5 times move to `<stream>:dead`.
-9. **No streaming.** `stream: true` is rejected with a 400. Responses are fully buffered before they're returned, so long generations hold a connection and memory for their whole duration.
-10. **The semantic cache grows forever.** Qdrant points have no TTL (`X-Cache-TTL` only applies to the exact cache), and nothing evicts them.
-11. **Connection pools are capped.** Redis allows 1,000 connections with 3s socket timeouts. Qdrant's gRPC pool also allows 1,000. A Redis stall longer than 3s fails auth for every request in flight.
-12. **Startup isn't free.** Boot waits up to 30s for `llama-server`, then sends a real 1-token request to every configured model (small, but real, provider spend on every restart).
-13. **Basic observability only.** `/api/v1/metrics` streams live counters (see [Metrics](#metrics)), but there's no Prometheus export or request tracing, and logging is `print`.
+3. **`"smart"` routing uses in-process Laya inference.** On a classifier cache miss, the prompt runs through an in-process ModernBERT forward pass off the event loop, bounded by `TOLLGATE_CLASSIFIER_CONCURRENCY`. Classifier answers are cached in Qdrant (similarity ≥ 0.7), so repeat-ish prompts skip it.
+4. **Every request pays for an embedding.** When the exact cache misses, the semantic lookup runs, even if the request didn't set `cache_type`. model2vec runs on the default thread pool, so it competes for CPU with everything else. `"smart"` computes a second embedding for the classifier cache.
+5. **Provider throttling reduces your choices.** A provider `429` benches that model for 30s. Under sustained load, models get benched faster than they come back. Once none are left, policy requests get `503 no_model_available` with a `Retry-After` until the first model is back (they used to get a `404`, which was most of the failures in the chaos and cache-stress runs). Requests still fail during that window; Tollgate doesn't queue them.
+6. **Fallback goes one level deep.** If the fallback model also fails, the error goes straight back to the client.
+7. **Background jobs can be dropped.** Each stream is capped at ~1,000 entries (`MAXLEN ~1000`) and one consumer works through them in batches of 10. Under heavy write load, unprocessed cache and analytics jobs can be trimmed before they're handled. Jobs that fail 5 times move to `<stream>:dead`.
+8. **No streaming.** `stream: true` is rejected with a 400. Responses are fully buffered before they're returned, so long generations hold a connection and memory for their whole duration.
+9. **The semantic cache grows forever.** Qdrant points have no TTL (`X-Cache-TTL` only applies to the exact cache), and nothing evicts them.
+10. **Connection pools are capped.** Redis allows 1,000 connections with 3s socket timeouts. Qdrant's gRPC pool also allows 1,000. A Redis stall longer than 3s fails auth for every request in flight.
+11. **Startup isn't free.** Boot loads and warms the Laya classifier into memory, then sends a real 1-token request to every configured model (small, but real, provider spend on every restart).
+12. **Basic observability only.** `/api/v1/metrics` streams live counters (see [Metrics](#metrics)), but there's no Prometheus export or request tracing, and logging is `print`.
 
 ### Functional gaps
 
@@ -398,7 +397,7 @@ The chaos run was taken *before* the classifier concurrency cap (`TOLLGATE_CLASS
 | 9  | Ports & adapters architecture with custom DI container | ✅ Done |
 | 10 | `tollgate` CLI: `init`, `start`, `config --change` | ✅ Done |
 | 11 | Gemini provider | ✅ Done |
-| 12 | `"smart"` routing via local prompt classifier (llama.cpp + Qwen2.5-1.5B) | ✅ Done |
+| 12 | `"smart"` routing via local prompt classifier (Laya ModernBERT encoder) | ✅ Done |
 | 13 | Fallback on provider failure + TTL-based model benching | ✅ Done |
 | 14 | Self-hosted models (any OpenAI-compatible endpoint) | ✅ Done |
 | 15 | Managed Redis / Qdrant support (ElastiCache, Redis Cloud, Qdrant Cloud) | ✅ Done |
@@ -428,7 +427,7 @@ Tollgate/
 ├── cli/
 │   ├── init.py                  # `tollgate init | start | config`
 │   ├── helpers/                 # Wizard orchestration, config print/change
-│   ├── steps/                   # One file per wizard step (model, llama-server build, services, ...)
+│   ├── steps/                   # One file per wizard step (model download, services, ...)
 │   ├── inputs/                  # Accepted providers / models for the wizard
 │   └── ui/                      # rich console helpers
 ├── docker/
@@ -445,7 +444,7 @@ Tollgate/
 │   │   ├── exceptions/          # Gateway exception types
 │   │   ├── factory/             # Application repository factory
 │   │   ├── injector/            # IoC container
-│   │   ├── intelligence/        # llama-server lifecycle + prompt classifier
+│   │   ├── intelligence/        # Laya prompt classifier (loaded & warmed at startup)
 │   │   ├── migrations/          # Qdrant collection setup
 │   │   └── ports/               # Abstract interfaces (cache, vector DB, LLM, jobs, ranking)
 │   ├── cache/
@@ -474,4 +473,4 @@ Tollgate/
 
 ---
 
-*Built with Python 3.14 · FastAPI · Redis · Qdrant · llama.cpp · OpenAI SDK · Anthropic SDK · Google GenAI SDK*
+*Built with Python 3.14 · FastAPI · Redis · Qdrant · Laya · OpenAI SDK · Anthropic SDK · Google GenAI SDK*

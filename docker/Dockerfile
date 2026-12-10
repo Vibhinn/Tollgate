@@ -1,9 +1,6 @@
 FROM python:3.14-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential \
-        cmake \
-        git \
         curl \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -18,7 +15,7 @@ COPY src/ ./src/
 
 RUN pip install --no-cache-dir .
 
-ENV TOLLGATE_DATA_DIR=/data/intelligence
+ENV HF_HOME=/data/huggingface
 ENV TOLLGATE_APP_DIR=/app
 RUN mkdir -p /data && chown -R tollgate:tollgate /data /app
 WORKDIR /data

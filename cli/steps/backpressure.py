@@ -17,7 +17,7 @@ def ask_max_in_flight(default: str = DEFAULT_MAX_IN_FLIGHT) -> str:
 
 
 def run(config: dict) -> dict:
-    step_header(7, "Backpressure", total=8)
+    step_header(6, "Backpressure", total=7)
 
     info(
         "Once this many requests are being processed at the same time, new ones get\n"
