@@ -18,10 +18,8 @@ from src.app.migrations import BaseMigration
 from src.app.injector import container
 from src.app.exceptions.handlers import (ErrorSpec, status_handler, validation_error_handler, http_error_handler,
                                          unexpected_error_handler)
-from src.app.exceptions import (ModelSemanticNotFound, PermissionDeniedForModel,
-                                APIKeyInvalidOrExpired, CreditExhaustion, RateLimitedFromModelProvider,
-                                ModelProviderServerError, APIError, BadRequestToModel, InvalidAdminCredentials,
-                                NoHealthyModelAvailable)
+
+from src.app.exceptions import EXCEPTION_MAP
 
 from src.cache import (RedisRepository, QdrantRepository, RedisRankingRepository, RedisMetricsRepository, RedisRateLimiter,
                        ResponseCache)
@@ -46,18 +44,7 @@ class Builder:
     def __init__(self, app: FastAPI):
         self.app: FastAPI = app
         self.config = Config()
-        self._EXCEPTION_STATUS_CODES: dict[type[Exception], ErrorSpec] = {
-            ModelSemanticNotFound: ErrorSpec(404, "invalid_request_error", "model_not_found"),
-            BadRequestToModel: ErrorSpec(400, "invalid_request_error"),
-            RateLimitedFromModelProvider: ErrorSpec(429, "rate_limit_error", "upstream_rate_limited"),
-            APIKeyInvalidOrExpired: ErrorSpec(502, "api_error", "upstream_auth_failed"),
-            PermissionDeniedForModel: ErrorSpec(502, "api_error", "upstream_permission_denied"),
-            CreditExhaustion: ErrorSpec(502, "api_error", "upstream_credit_exhausted"),
-            ModelProviderServerError: ErrorSpec(502, "api_error", "upstream_server_error"),
-            APIError: ErrorSpec(502, "api_error", "upstream_connection_error"),
-            InvalidAdminCredentials: ErrorSpec(401, "invalid_request_error", "invalid_credentials"),
-            NoHealthyModelAvailable: ErrorSpec(503, "server_error", "no_model_available"),
-        }
+        self._EXCEPTION_STATUS_CODES: dict[type[Exception], ErrorSpec] = EXCEPTION_MAP
 
     @property
     def exception_map(self):
@@ -158,8 +145,8 @@ class Builder:
     def __setup_job_manager():
         scheduler = container.resolve(RedisStreamRepository)
 
-        add_to_cache = container.resolve(AddToCacheHelper)
-        scheduler.register_helper(RedisStreamName.RESPONSE_CACHE, add_to_cache)
+        response_cache_helper = container.resolve(AddToCacheHelper)
+        scheduler.register_helper(RedisStreamName.RESPONSE_CACHE, response_cache_helper)
 
         analytics_helper = container.resolve(AnalyticsHelper)
         scheduler.register_helper(RedisStreamName.ANALYTICS, analytics_helper)
@@ -170,6 +157,8 @@ class Builder:
     def __register_exception_handlers(self):
         for exception_class, error_spec in self._EXCEPTION_STATUS_CODES.items():
             self.app.add_exception_handler(exception_class, status_handler(error_spec))
+
+        #error handlers which could not be put inside the standard Exception map
         self.app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore
         self.app.add_exception_handler(HTTPException, http_error_handler) #type: ignore
         self.app.add_exception_handler(Exception, unexpected_error_handler)
@@ -178,10 +167,10 @@ class Builder:
         CacheConnection.initialize(self.config)
         LLMConnection.initialize(self.config)
         JobQueueConnection.initialize()
-        self.__start_log_shipping()
+        self.__start_logging()
 
-    def __start_log_shipping(self):
-        # started first, so anything logged while the rest of the app is built is shipped too
+    def __start_logging(self):
+        # started first, so anything logged while the rest of the app is built is also logged
         tune_logging_for_speed()
         log_shipper = LogShipper(CacheConnection.create_sync_redis(self.config))
         log_shipper.install()
