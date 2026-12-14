@@ -21,7 +21,3 @@ config.yaml
 .tollgate.key
 .coverage
 coverage.xml
-
-# Downloaded model/binary - fetched at `tollgate init` time instead
-src/app/intelligence/model/*.gguf
-src/app/intelligence/server/llama-server*

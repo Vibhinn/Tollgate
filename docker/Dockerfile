@@ -15,7 +15,6 @@ COPY src/ ./src/
 
 RUN pip install --no-cache-dir .
 
-ENV HF_HOME=/data/huggingface
 ENV TOLLGATE_APP_DIR=/app
 RUN mkdir -p /data && chown -R tollgate:tollgate /data /app
 WORKDIR /data
