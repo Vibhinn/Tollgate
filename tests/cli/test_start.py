@@ -13,7 +13,7 @@ def test_start_exits_with_a_clear_error_when_config_is_missing(tmp_path, monkeyp
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(SystemExit):
-        start.callback()
+        start.callback(console_output_enabled=False)
 
 
 def test_start_exits_with_a_clear_error_when_config_fails_to_load(tmp_path, monkeypatch):
@@ -21,7 +21,7 @@ def test_start_exits_with_a_clear_error_when_config_fails_to_load(tmp_path, monk
     (tmp_path / "config.yaml").write_text(": not valid yaml :::")
 
     with pytest.raises(SystemExit):
-        start.callback()
+        start.callback(console_output_enabled=False)
 
 
 def test_start_runs_uvicorn_when_config_is_valid(tmp_path, monkeypatch):
@@ -30,7 +30,7 @@ def test_start_runs_uvicorn_when_config_is_valid(tmp_path, monkeypatch):
 
     with patch("cli.init.Config", MagicMock()):
         with patch("uvicorn.run") as mock_run:
-            start.callback()
+            start.callback(console_output_enabled=False)
 
     # a shutdown timeout, because open metrics streams never end on their own; no per-request access log,
     # since it writes to stdout on the request path and request events already record every request

@@ -18,8 +18,9 @@ from src.app.api.models import models_api_router
 from src.app.api.middleware import auth as auth_module, AuthenticationMiddleware
 from src.app.exceptions import CreditExhaustion
 from src.app.exceptions.handlers import status_handler, validation_error_handler, unexpected_error_handler
+from src.app.helpers import TollgateResponseBuilder
 from src.app.injector.dependency_container import DependencyContainer
-from src.app.injector.inject import get_chat_adapter, get_models_adapter
+from src.app.injector.inject import get_chat_adapter, get_models_adapter, get_tollgate_response_builder
 from src.app.ports import LLMRepositoryInterface
 from src.cache import RedisRepository, ResponseCache
 from src.cache.keys import CacheKeyBuilder
@@ -90,6 +91,7 @@ def app(monkeypatch, provider, exact_cache, job_queue):
     app.add_middleware(AuthenticationMiddleware)
     app.dependency_overrides[get_chat_adapter] = lambda: chat_adapter
     app.dependency_overrides[get_models_adapter] = lambda: ModelsAdapter(router)
+    app.dependency_overrides[get_tollgate_response_builder] = lambda: TollgateResponseBuilder()
 
     # the same error handlers the real Builder installs
     monkeypatch.setattr(build.build, "Config", FakeConfig)

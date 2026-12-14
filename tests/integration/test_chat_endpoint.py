@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from src.app.api.chat import chat_api_router
 from src.app.exceptions import ModelSemanticNotFound
 from src.app.exceptions.handlers import ErrorSpec, status_handler, validation_error_handler
-from src.app.injector.inject import get_chat_adapter
+from src.app.helpers import TollgateResponseBuilder
+from src.app.injector.inject import get_chat_adapter, get_tollgate_response_builder
 from src.utils.types import LLMInvocationResult, GenerationParams, ChatRequest, Message
 
 LLM_RESULT = LLMInvocationResult("fresh llm reply", input_tokens=12, output_tokens=5, finish_reason="stop",
@@ -31,6 +32,7 @@ def build_app(chat_adapter) -> FastAPI:
                               status_handler(ErrorSpec(404, "invalid_request_error", "model_not_found")))
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.dependency_overrides[get_chat_adapter] = lambda: chat_adapter
+    app.dependency_overrides[get_tollgate_response_builder] = lambda: TollgateResponseBuilder()
     return app
 
 

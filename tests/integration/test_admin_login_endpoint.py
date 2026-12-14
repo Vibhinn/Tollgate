@@ -11,13 +11,12 @@ from fastapi.testclient import TestClient
 
 from src.app.adapters import AdminAdapter, MetricsAdapter
 from src.app.api import admin_api_router, metrics_api_router
-from src.app.api import metrics as metrics_module
 from src.app.api.middleware import auth as auth_module, AuthenticationMiddleware
 from src.app.exceptions import InvalidAdminCredentials
 from src.app.exceptions.classes import ErrorSpec
 from src.app.exceptions.handlers import status_handler, validation_error_handler
 from src.app.injector.dependency_container import DependencyContainer
-from src.app.injector.inject import get_admin_adapter, get_metrics_adapter
+from src.app.injector.inject import get_admin_adapter, get_metrics_adapter, get_metrics_snapshot_manager
 from src.cache import RedisRepository
 from src.cache.connection import CacheConnection
 from src.utils.crypto import hash_password
@@ -39,7 +38,9 @@ def client(monkeypatch):
 
     async def one_event(adapter, identity, interval):
         yield f"event: metrics\ndata: {json.dumps(adapter.snapshot_for(identity))}\n\n"
-    monkeypatch.setattr(metrics_module, "metrics_events", one_event)
+
+    snapshot_manager = MagicMock()
+    snapshot_manager.get_metrics_snapshot = one_event
 
     config = FakeConfig({"admin": {"username": "root", "password_hash": hash_password("correct horse")}})
     aggregator = MagicMock(snapshot=GATEWAY_VIEW, admin_snapshot=ADMIN_VIEW)
@@ -53,6 +54,7 @@ def client(monkeypatch):
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.dependency_overrides[get_admin_adapter] = lambda: AdminAdapter(config, token_repo)
     app.dependency_overrides[get_metrics_adapter] = lambda: MetricsAdapter(aggregator)
+    app.dependency_overrides[get_metrics_snapshot_manager] = lambda: snapshot_manager
     return TestClient(app)
 
 

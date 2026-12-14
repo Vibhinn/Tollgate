@@ -6,10 +6,10 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-from src.app.api import metrics as metrics_module
-from src.app.api.metrics import metrics_api_router, metrics_events
+from src.app.api import metrics_api_router
+from src.app.helpers import MetricsEventsSnapshotManager, metrics_events as metrics_events_module
 from src.app.exceptions.handlers import validation_error_handler
-from src.app.injector.inject import get_metrics_adapter
+from src.app.injector.inject import get_metrics_adapter, get_metrics_snapshot_manager
 from src.utils.types import TokenIdentity
 
 SNAPSHOT = {"uptime_seconds": 12, "requests": {"total": 3}}
@@ -42,11 +42,11 @@ async def test_the_stream_sends_a_snapshot_every_interval(metrics_adapter, monke
         if len(sleeps) == 3:
             raise EndOfTest   # end the otherwise endless stream
 
-    monkeypatch.setattr(metrics_module.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(metrics_events_module.asyncio, "sleep", fake_sleep)
 
     chunks = []
     with pytest.raises(EndOfTest):
-        async for chunk in metrics_events(metrics_adapter, identity=None, interval=5):
+        async for chunk in MetricsEventsSnapshotManager.get_metrics_snapshot(metrics_adapter, identity=None, interval=5):
             chunks.append(chunk)
 
     assert parse_events("".join(chunks)) == [("metrics", SNAPSHOT)] * 3
@@ -54,15 +54,18 @@ async def test_the_stream_sends_a_snapshot_every_interval(metrics_adapter, monke
 
 
 @pytest.fixture
-def client(metrics_adapter, monkeypatch):
+def client(metrics_adapter):
     async def one_event(adapter, identity, interval):
         yield f"event: metrics\ndata: {json.dumps(adapter.snapshot_for(identity))}\n\n"
-    monkeypatch.setattr(metrics_module, "metrics_events", one_event)
+
+    snapshot_manager = MagicMock()
+    snapshot_manager.get_metrics_snapshot = one_event
 
     app = FastAPI()
     app.include_router(metrics_api_router)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.dependency_overrides[get_metrics_adapter] = lambda: metrics_adapter
+    app.dependency_overrides[get_metrics_snapshot_manager] = lambda: snapshot_manager
     return TestClient(app)
 
 
@@ -92,26 +95,29 @@ async def test_nothing_is_sent_until_the_first_snapshot_exists(metrics_adapter, 
         if len(sleeps) == 2:
             raise EndOfTest
 
-    monkeypatch.setattr(metrics_module.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(metrics_events_module.asyncio, "sleep", fake_sleep)
 
     chunks = []
     with pytest.raises(EndOfTest):
-        async for chunk in metrics_events(metrics_adapter, identity=None, interval=1):
+        async for chunk in MetricsEventsSnapshotManager.get_metrics_snapshot(metrics_adapter, identity=None, interval=1):
             chunks.append(chunk)
 
     assert parse_events("".join(chunks)) == [("metrics", SNAPSHOT)]
 
 
-def test_the_view_depends_on_the_token_that_opened_the_stream(metrics_adapter, monkeypatch):
+def test_the_view_depends_on_the_token_that_opened_the_stream(metrics_adapter):
     admin = TokenIdentity(user_id="ops:dashboard", team="ops", name="dashboard", token_id="abc123", role="admin")
 
     async def one_event(adapter, identity, interval):
         yield f"event: metrics\ndata: {json.dumps(adapter.snapshot_for(identity))}\n\n"
-    monkeypatch.setattr(metrics_module, "metrics_events", one_event)
+
+    snapshot_manager = MagicMock()
+    snapshot_manager.get_metrics_snapshot = one_event
 
     app = FastAPI()
     app.include_router(metrics_api_router)
     app.dependency_overrides[get_metrics_adapter] = lambda: metrics_adapter
+    app.dependency_overrides[get_metrics_snapshot_manager] = lambda: snapshot_manager
 
     @app.middleware("http")
     async def fake_auth(request, call_next):
