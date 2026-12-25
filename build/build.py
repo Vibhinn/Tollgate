@@ -28,6 +28,8 @@ from src.jobs import JobQueueConnection, RedisStreamRepository, MetricsAggregato
 from src.jobs.log_shipper import LogShipper, tune_logging_for_speed
 from src.jobs.helpers import AddToCacheHelper, AnalyticsHelper, LoggingHelper
 
+from src.llm.repository import Model2VecRepository
+
 from src.utils.config import Config
 from src.utils.types import ApplicationRepositoryType, RedisStreamName
 
@@ -48,6 +50,7 @@ class Builder:
 
     def build_and_initialize_app(self):
         self.__create_and_initialize_connections()
+        self.__start_logging()
         self.__register_dependencies()
 
         self.__install_middleware()
@@ -163,7 +166,6 @@ class Builder:
         CacheConnection.initialize(self.config)
         LLMConnection.initialize(self.config)
         JobQueueConnection.initialize()
-        self.__start_logging()
 
     def __start_logging(self):
         # started first, so anything logged while the rest of the app is built is also logged
