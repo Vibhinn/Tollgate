@@ -48,7 +48,7 @@ def start(console_output_enabled):
     if console_output_enabled:
         uvicorn.run("main:app", host="0.0.0.0", port=13000, app_dir=_APP_DIR, timeout_graceful_shutdown=5, access_log=False)
     else:
-        uvicorn.run("main:app", host="0.0.0.0", port=13000, app_dir=_APP_DIR, timeout_graceful_shutdown=5)
+        uvicorn.run("main:app", host="0.0.0.0", port=13000, app_dir=_APP_DIR, timeout_graceful_shutdown=5, access_log=True)
 
 
 
