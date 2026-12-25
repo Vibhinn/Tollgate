@@ -31,8 +31,7 @@ def config(change_mode: bool):
         print_configuration()
 
 @cli.command()
-@click.option("--console_output", "console_output_enabled", is_flag=True)
-def start(console_output_enabled):
+def start():
     if not Path("config.yaml").exists():
         error("No config.yaml found. Run: tollgate init")
         sys.exit(1)
@@ -45,11 +44,7 @@ def start(console_output_enabled):
 
     import uvicorn
     # open metrics streams never finish on their own; without a timeout, shutdown waits for every dashboard to disconnect
-    if console_output_enabled:
-        uvicorn.run("main:app", host="0.0.0.0", port=13000, app_dir=_APP_DIR, timeout_graceful_shutdown=5, access_log=False)
-    else:
-        uvicorn.run("main:app", host="0.0.0.0", port=13000, app_dir=_APP_DIR, timeout_graceful_shutdown=5, access_log=True)
-
+    uvicorn.run("main:app", host="0.0.0.0", port=13000, app_dir=_APP_DIR, timeout_graceful_shutdown=5, access_log=False)
 
 
 @cli.group()
