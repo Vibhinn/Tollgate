@@ -16,10 +16,6 @@ class JobQueueRepositoryInterface(ABC):
     async def create_job(self, collection_name: Literal[RedisStreamName.ANALYTICS],
                          data: AnalyticsJobData | RequestEventData) -> None: ...
 
-    # a plain mapping until log entries get their own TypedDict
-    @overload
-    async def create_job(self, collection_name: Literal[RedisStreamName.LOGGING], data: Mapping[str, Any]) -> None: ...
-
     @abstractmethod
     async def create_job(self, collection_name: REDIS_STREAM_NAMES, data: Mapping[str, Any]) -> None:
         ...

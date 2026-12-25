@@ -4,10 +4,6 @@ from typing import TYPE_CHECKING
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 
-from src.llm import LLMConnection, LLMRepositoryFactory
-
-from src.router import RouterRepository
-
 from src.app.injector import container
 from src.app.migrations import BaseMigration
 from src.app.factory import ApplicationRepositoryFactory
@@ -25,10 +21,12 @@ from src.cache.response_cache import ResponseCache
 from src.cache.repository import RedisRepository, QdrantRepository, RedisRankingRepository, RedisMetricsRepository, RedisRateLimiter
 
 from src.jobs import JobQueueConnection, RedisStreamRepository, MetricsAggregator
-from src.jobs.log_shipper import LogShipper, tune_logging_for_speed
-from src.jobs.helpers import AddToCacheHelper, AnalyticsHelper, LoggingHelper
+from src.jobs.helpers import AddToCacheHelper, AnalyticsHelper
 
 from src.llm.repository import Model2VecRepository
+from src.llm import LLMConnection, LLMRepositoryFactory
+
+from src.router import RouterRepository
 
 from src.utils.config import Config
 from src.utils.types import ApplicationRepositoryType, RedisStreamName
@@ -50,7 +48,6 @@ class Builder:
 
     def build_and_initialize_app(self):
         self.__create_and_initialize_connections()
-        self.__start_logging()
         self.__register_dependencies()
 
         self.__install_middleware()
@@ -75,12 +72,16 @@ class Builder:
         container.register(RedisMetricsRepository, lambda: RedisMetricsRepository())
         container.register(BaseMigration, lambda: BaseMigration())
         container.register(RedisStreamRepository, lambda: RedisStreamRepository())
+        container.register(CacheKeyBuilder, lambda: CacheKeyBuilder())
+        container.register(TollgateResponseBuilder, lambda: TollgateResponseBuilder())
+        container.register(MetricsEventsSnapshotManager, lambda: MetricsEventsSnapshotManager())
 
         container.register(ApplicationRepositoryFactory, lambda: ApplicationRepositoryFactory(
                                                                         container.resolve(Model2VecRepository),
                                                                         container.resolve(RedisRepository),
                                                                         container.resolve(QdrantRepository),
                                                                         container.resolve(RedisRankingRepository)))
+
         container.register(LLMRepositoryFactory, lambda: LLMRepositoryFactory(
                                                                         container.resolve(Config)))
 
@@ -89,8 +90,6 @@ class Builder:
         container.register(RouterRepository, lambda: RouterRepository(container.resolve(LLMRepositoryFactory),
                                                                         container.resolve(RouterAdapter),
                                                                         container.resolve(Config)))
-
-        container.register(CacheKeyBuilder, lambda: CacheKeyBuilder())
 
         container.register(ResponseCache, lambda: ResponseCache(
                                                                         container.resolve(ApplicationRepositoryFactory).get_repo(ApplicationRepositoryType.EXACT_CACHE),
@@ -126,8 +125,6 @@ class Builder:
                                                                         container.resolve(RoutingIntelligenceLayer),
                                                                         container.resolve(LLMRepositoryFactory)))
 
-        container.register(LoggingHelper, lambda: LoggingHelper())
-
         container.register(AnalyticsHelper, lambda: AnalyticsHelper(
                                                                         container.resolve(ApplicationRepositoryFactory).get_repo(ApplicationRepositoryType.RANKING),
                                                                         container.resolve(RedisMetricsRepository)))
@@ -136,9 +133,6 @@ class Builder:
                                                                         container.resolve(ApplicationRepositoryFactory).get_repo(ApplicationRepositoryType.EXACT_CACHE),
                                                                         container.resolve(ApplicationRepositoryFactory).get_repo(ApplicationRepositoryType.EMBEDDING),
                                                                         container.resolve(ApplicationRepositoryFactory).get_repo(ApplicationRepositoryType.VECTOR_CACHE)))
-
-        container.register(TollgateResponseBuilder, lambda: TollgateResponseBuilder())
-        container.register(MetricsEventsSnapshotManager, lambda: MetricsEventsSnapshotManager())
 
     @staticmethod
     def __setup_job_manager():
@@ -149,9 +143,6 @@ class Builder:
 
         analytics_helper = container.resolve(AnalyticsHelper)
         scheduler.register_helper(RedisStreamName.ANALYTICS, analytics_helper)
-
-        logging_helper = container.resolve(LoggingHelper)
-        scheduler.register_helper(RedisStreamName.LOGGING, logging_helper)
 
     def __register_exception_handlers(self):
         for exception_class, error_spec in self._EXCEPTION_STATUS_CODES.items():
@@ -166,10 +157,3 @@ class Builder:
         CacheConnection.initialize(self.config)
         LLMConnection.initialize(self.config)
         JobQueueConnection.initialize()
-
-    def __start_logging(self):
-        # started first, so anything logged while the rest of the app is built is also logged
-        tune_logging_for_speed()
-        log_shipper = LogShipper(CacheConnection.create_sync_redis(self.config))
-        log_shipper.install()
-        container.register(LogShipper, lambda: log_shipper)

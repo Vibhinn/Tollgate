@@ -24,7 +24,6 @@ READ_BATCH_SIZE: int = 200
 STREAM_MAX_LENGTH: dict[str, int] = {
     RedisStreamName.ANALYTICS: 100_000,
     RedisStreamName.RESPONSE_CACHE: 1_000,
-    RedisStreamName.LOGGING: 100_000,
 }
 
 
@@ -136,9 +135,6 @@ class RedisStreamRepository(JobQueueRepositoryInterface):
     @overload
     async def create_job(self, collection_name: Literal[RedisStreamName.ANALYTICS],
                          data: AnalyticsJobData | RequestEventData) -> None: ...
-
-    @overload
-    async def create_job(self, collection_name: Literal[RedisStreamName.LOGGING], data: Mapping[str, Any]) -> None: ...
 
     async def create_job(self, collection_name: REDIS_STREAM_NAMES, data: Mapping[str, Any]) -> None:
         payload: StreamPayload = {"payload": json.dumps(data)}

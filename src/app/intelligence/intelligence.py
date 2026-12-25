@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 import sys
 from typing import TYPE_CHECKING
@@ -12,8 +11,6 @@ from src.utils.types import ApplicationRepositoryType, VectorRepositoryCollectio
 
 if TYPE_CHECKING:
     from src.app.factory import ApplicationRepositoryFactory
-
-logger = logging.getLogger(__name__)
 
 _CLASSIFICATION_QUESTIONS = {
     "category": {
@@ -51,11 +48,6 @@ class RoutingIntelligenceLayer:
         except Exception as exc:
             self.agent = None
             self._available = False
-            logger.warning(
-                "routing intelligence model failed to load (%r); falling back to %s",
-                exc,
-                _DEGRADED_FALLBACK_CATEGORY,
-            )
             print(
                 f"WARNING: routing intelligence model failed to load ({exc}). "
                 f"\"smart\" routing will fall back to the {_DEGRADED_FALLBACK_CATEGORY} tier "
