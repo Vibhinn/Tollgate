@@ -23,37 +23,37 @@ def adapter():
 
 async def test_get_best_model_maps_cheap_to_cheapest_configured_model_by_pricing(adapter, monkeypatch):
     router_adapter, _, ranking_repo, _, llm_repo_factory = adapter
-    # gpt-4o-mini ((0.15+0.60)/2 = 0.375) is cheaper than claude-opus-4-6 ((15+75)/2 = 45)
+    # gpt-6-luna ((0.10+0.40)/2 = 0.25) is cheapest OpenAI model
     llm_repo_factory.get_repo = lambda provider: object() if provider == "openai" else None
 
     result = await router_adapter.get_best_model("cheap")
 
-    assert result == "gpt-4o-mini"
+    assert result == "gpt-6-luna"
     ranking_repo.get_top_available.assert_not_awaited()
 
 
 async def test_get_best_model_excludes_unavailable_models_from_cheap_pricing(adapter):
     router_adapter, _, ranking_repo, _, llm_repo_factory = adapter
     llm_repo_factory.get_repo = lambda provider: object() if provider == "openai" else None
-    ranking_repo.filter_available.side_effect = lambda model_names: [m for m in model_names if m != "gpt-4o-mini"]
+    ranking_repo.filter_available.side_effect = lambda model_names: [m for m in model_names if m != "gpt-6-luna"]
 
     result = await router_adapter.get_best_model("cheap")
 
-    # gpt-4o-mini is cheapest but marked unavailable, so the next cheapest OpenAI model wins
-    assert result == "gpt-3.5-turbo"
+    # gpt-6-luna is cheapest but marked unavailable, so the next cheapest OpenAI model wins
+    assert result == "gpt-6.1-terra"
 
 
 async def test_get_best_model_maps_fast_to_latency_ranking_of_configured_models_only(adapter):
     router_adapter, _, ranking_repo, _, llm_repo_factory = adapter
     llm_repo_factory.get_repo = lambda provider: object() if provider == "gemini" else None
-    ranking_repo.get_top_available.return_value = "gemini-3.8-flash"
+    ranking_repo.get_top_available.return_value = "gemini-4-neon"
 
     result = await router_adapter.get_best_model("fast")
 
     key, candidates = ranking_repo.get_top_available.await_args.args
     assert key == "model:ranking:latency"
-    assert set(candidates) == {"gemini-3.8-flash", "gemini-3.5-flash-lite"}
-    assert result == "gemini-3.8-flash"
+    assert set(candidates) == {"gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-helium", "gemini-3.5-flash-lite"}
+    assert result == "gemini-4-neon"
 
 
 async def test_get_best_model_returns_none_for_unmapped_requirement(adapter):
@@ -84,29 +84,29 @@ async def test_identify_model_intelligently_resolves_the_category_to_a_configure
     result = await router_adapter.identify_model_intelligently("solve this equation")
 
     intelligence.classify.assert_awaited_once_with("solve this equation")
-    assert result == "claude-opus-4-6"
+    assert result == "claude-fable-5-2"
 
 
 async def test_identify_model_intelligently_skips_unconfigured_preferences_for_the_category(adapter):
     router_adapter, _, _, intelligence, llm_repo_factory = adapter
     intelligence.classify.return_value = "REASONING"
-    # claude-opus-4-6 (anthropic) is preferred first for REASONING but isn't configured here
+    # claude-fable-5-2 (anthropic) is preferred first for REASONING but isn't configured here
     llm_repo_factory.get_repo = lambda provider: object() if provider == "openai" else None
 
     result = await router_adapter.identify_model_intelligently("solve this equation")
 
-    assert result == "o1"
+    assert result == "gpt-6.2-sol"
 
 
 async def test_identify_model_intelligently_skips_a_blocklisted_preference(adapter):
     router_adapter, _, ranking_repo, intelligence, llm_repo_factory = adapter
     intelligence.classify.return_value = "REASONING"
     llm_repo_factory.get_repo = lambda provider: object()
-    ranking_repo.filter_available.side_effect = lambda model_names: [m for m in model_names if m != "claude-opus-4-6"]
+    ranking_repo.filter_available.side_effect = lambda model_names: [m for m in model_names if m != "claude-fable-5-2"]
 
     result = await router_adapter.identify_model_intelligently("solve this equation")
 
-    assert result == "o1"
+    assert result == "gemini-4-carbon"
 
 
 async def test_identify_model_intelligently_returns_none_when_nothing_in_the_category_is_available(adapter):

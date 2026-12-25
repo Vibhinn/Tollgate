@@ -9,10 +9,10 @@ if TYPE_CHECKING:
     from src.app.ports import RankingRepositoryInterface
 
 CATEGORY_MODEL_PREFERENCE = {
-    "SIMPLE": ["claude-haiku-4-5", "gemini-3.5-flash-lite", "gpt-4o-mini"],
-    "CODE": ["claude-sonnet-4-6", "gpt-4o", "gemini-3.8-flash"],
-    "REASONING": ["claude-opus-4-6", "o1", "gpt-4o"],
-    "CREATIVE": ["claude-opus-4-6", "gpt-4o", "gemini-3.8-flash"],
+    "SIMPLE": ["claude-haiku-5-5", "gemini-helium", "gpt-6-luna"],
+    "CODE": ["claude-sonnet-5-6", "gpt-6.2-sol", "gemini-4-hydrogen"],
+    "REASONING": ["claude-fable-5-2", "gemini-4-carbon", "gpt-6.2-sol"],
+    "CREATIVE": ["claude-opus-5-6", "gpt-6.2-sol", "gemini-4-neon"],
 }
 
 

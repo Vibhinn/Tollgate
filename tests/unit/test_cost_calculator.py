@@ -20,17 +20,17 @@ async def test_picks_cheapest_by_average_of_input_and_output_price():
 
     result = await get_cheapest_model(factory, make_ranking_repo())
 
-    # gpt-4o-mini: (0.15 + 0.60) / 2 = 0.375, cheapest in PRICING_TABLE
-    assert result == "gpt-4o-mini"
+    # gpt-6-luna: (0.10 + 0.40) / 2 = 0.25, cheapest in PRICING_TABLE
+    assert result == "gpt-6-luna"
 
 
-async def test_among_gemini_models_flash_lite_is_cheapest():
+async def test_among_gemini_models_helium_is_cheapest():
     factory = make_factory({"gemini"})
 
     result = await get_cheapest_model(factory, make_ranking_repo())
 
-    # gemini-3.5-flash-lite (0.30 + 2.50) / 2 = 1.40 vs gemini-3.8-flash (0.75 + 3.75) / 2 = 2.25
-    assert result == "gemini-3.5-flash-lite"
+    # gemini-helium (0.30 + 1.50) / 2 = 0.90, cheapest Gemini model
+    assert result == "gemini-helium"
 
 
 async def test_only_considers_configured_providers():
@@ -38,8 +38,8 @@ async def test_only_considers_configured_providers():
 
     result = await get_cheapest_model(factory, make_ranking_repo())
 
-    # cheapest Anthropic model by (input+output)/2 is claude-haiku-4-5: (1.00+5.00)/2 = 3.0
-    assert result == "claude-haiku-4-5"
+    # cheapest Anthropic model by (input+output)/2 is claude-haiku-5-5: (0.10+0.50)/2 = 0.30
+    assert result == "claude-haiku-5-5"
 
 
 async def test_returns_none_when_no_provider_is_configured():
@@ -53,15 +53,15 @@ async def test_returns_none_when_no_provider_is_configured():
 async def test_excludes_models_marked_unavailable():
     factory = make_factory({"gemini"})
 
-    result = await get_cheapest_model(factory, make_ranking_repo(unavailable={"gemini-3.5-flash-lite"}))
+    result = await get_cheapest_model(factory, make_ranking_repo(unavailable={"gemini-helium"}))
 
-    # next cheapest after gemini-3.5-flash-lite is excluded: gemini-3.8-flash
-    assert result == "gemini-3.8-flash"
+    # next cheapest after gemini-helium is excluded: gemini-3.5-flash-lite (1.40)
+    assert result == "gemini-3.5-flash-lite"
 
 
 async def test_returns_none_when_every_configured_model_is_unavailable():
     factory = make_factory({"gemini"})
-    all_gemini = {"gemini-3.8-flash", "gemini-3.5-flash-lite"}
+    all_gemini = {"gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-helium", "gemini-3.5-flash-lite"}
 
     result = await get_cheapest_model(factory, make_ranking_repo(unavailable=all_gemini))
 

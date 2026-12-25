@@ -20,7 +20,7 @@ async def test_resolves_to_the_first_preference_when_everything_is_configured():
 
     result = await resolve_smart_model("REASONING", factory, make_ranking_repo())
 
-    assert result == "claude-opus-4-6"
+    assert result == "claude-fable-5-2"
 
 
 async def test_skips_preferences_whose_provider_is_not_configured():
@@ -28,15 +28,15 @@ async def test_skips_preferences_whose_provider_is_not_configured():
 
     result = await resolve_smart_model("REASONING", factory, make_ranking_repo())
 
-    assert result == "o1"
+    assert result == "gpt-6.2-sol"
 
 
 async def test_skips_preferences_that_are_currently_blocklisted():
     factory = make_factory({"anthropic", "openai"})
 
-    result = await resolve_smart_model("REASONING", factory, make_ranking_repo(unavailable={"claude-opus-4-6"}))
+    result = await resolve_smart_model("REASONING", factory, make_ranking_repo(unavailable={"claude-fable-5-2"}))
 
-    assert result == "o1"
+    assert result == "gpt-6.2-sol"
 
 
 async def test_returns_none_when_nothing_in_the_category_is_available():

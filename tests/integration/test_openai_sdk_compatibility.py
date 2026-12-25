@@ -78,7 +78,7 @@ def app(monkeypatch, provider, exact_cache, job_queue):
     monkeypatch.setattr(auth_module, "container", middleware_container)
 
     router_adapter = AsyncMock()
-    router_adapter.get_best_model.return_value = "gpt-4o-mini"
+    router_adapter.get_best_model.return_value = "gpt-6-luna"
     router = RouterRepository(FakeProviderFactory(provider), router_adapter, FakeConfig())
     semantic_cache = AsyncMock()
     semantic_cache.search.return_value = None
@@ -118,7 +118,7 @@ def client_for(app):
 
 async def test_chat_completions_create_works_unchanged(client_for, provider):
     completion = await client_for().chat.completions.create(
-        model="gpt-4o",
+        model="gpt-6.2-sol",
         messages=[{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Capital of France?"}],
         temperature=0.2,
         max_tokens=50,
@@ -126,14 +126,14 @@ async def test_chat_completions_create_works_unchanged(client_for, provider):
     )
 
     assert completion.object == "chat.completion"
-    assert completion.model == "gpt-4o"
+    assert completion.model == "gpt-6.2-sol"
     assert completion.choices[0].message.role == "assistant"
     assert completion.choices[0].message.content == "Paris."
     assert completion.choices[0].finish_reason == "stop"
     assert (completion.usage.prompt_tokens, completion.usage.completion_tokens, completion.usage.total_tokens) == (14, 2, 16)
 
     _, model_name, params = provider.calls[0]
-    assert model_name == "gpt-4o"
+    assert model_name == "gpt-6.2-sol"
     assert (params.max_tokens, params.temperature, params.stop) == (50, 0.2, ["\n\n"])
 
 
@@ -142,12 +142,12 @@ async def test_a_policy_reports_the_model_that_actually_answered(client_for):
         model="cheap", messages=[{"role": "user", "content": "hi"}],
     )
 
-    assert completion.model == "gpt-4o-mini"
+    assert completion.model == "gpt-6-luna"
 
 
 async def test_tollgate_options_travel_in_extra_body_and_cache_status_in_a_header(client_for, job_queue):
     raw = await client_for().chat.completions.with_raw_response.create(
-        model="gpt-4o", messages=[{"role": "user", "content": "hi"}], extra_body={"cache_type": "exact"},
+        model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}], extra_body={"cache_type": "exact"},
     )
 
     assert raw.headers["X-Tollgate-Cache"] == "miss"
@@ -159,7 +159,7 @@ async def test_a_cache_hit_is_still_a_valid_completion(client_for, exact_cache, 
     exact_cache.search.return_value = "Paris, from cache."
 
     raw = await client_for().chat.completions.with_raw_response.create(
-        model="gpt-4o", messages=[{"role": "user", "content": "Capital of France?"}],
+        model="gpt-6.2-sol", messages=[{"role": "user", "content": "Capital of France?"}],
     )
 
     assert raw.headers["X-Tollgate-Cache"] == "hit"
@@ -172,7 +172,7 @@ async def test_models_list_works(client_for):
 
     ids = [model.id for model in models.data]
     assert ids[:3] == ["fast", "cheap", "smart"]
-    assert "gpt-4o" in ids
+    assert "gpt-6.2-sol" in ids
     # only OpenAI is configured in this test, so no Anthropic or Gemini models are offered
     assert not any(model_id.startswith(("claude", "gemini")) for model_id in ids)
 
@@ -180,15 +180,15 @@ async def test_models_list_works(client_for):
 async def test_a_bad_tollgate_token_raises_authentication_error(client_for):
     with pytest.raises(openai.AuthenticationError) as exc_info:
         await client_for(api_key="tg_wrong").chat.completions.create(
-            model="gpt-4o", messages=[{"role": "user", "content": "hi"}],
+            model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}],
         )
 
     assert exc_info.value.code == "invalid_api_key"
 
 
-@pytest.mark.parametrize("model", ["gpt-9", "claude-sonnet-4-6"])
+@pytest.mark.parametrize("model", ["gpt-9", "claude-sonnet-5-6"])
 async def test_a_model_that_cannot_be_served_raises_not_found_before_any_cache_work(client_for, exact_cache, model):
-    """gpt-9 doesn't exist; claude-sonnet-4-6 exists, but only OpenAI is configured in this test."""
+    """gpt-9 doesn't exist; claude-sonnet-5-6 exists, but only OpenAI is configured in this test."""
     with pytest.raises(openai.NotFoundError) as exc_info:
         await client_for().chat.completions.create(model=model, messages=[{"role": "user", "content": "hi"}])
 
@@ -199,7 +199,7 @@ async def test_a_model_that_cannot_be_served_raises_not_found_before_any_cache_w
 async def test_an_unsupported_feature_raises_bad_request(client_for):
     with pytest.raises(openai.BadRequestError, match="stream=true is not supported yet"):
         await client_for().chat.completions.create(
-            model="gpt-4o", messages=[{"role": "user", "content": "hi"}], stream=True,
+            model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}], stream=True,
         )
 
 
@@ -208,7 +208,7 @@ async def test_a_dead_provider_key_is_a_gateway_error_not_an_auth_error(client_f
     provider.error = CreditExhaustion("credit balance is too low")
 
     with pytest.raises(openai.InternalServerError) as exc_info:
-        await client_for().chat.completions.create(model="gpt-4o", messages=[{"role": "user", "content": "hi"}])
+        await client_for().chat.completions.create(model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}])
 
     assert exc_info.value.status_code == 502
     assert exc_info.value.code == "upstream_credit_exhausted"
@@ -216,7 +216,7 @@ async def test_a_dead_provider_key_is_a_gateway_error_not_an_auth_error(client_f
 
 async def test_x_cache_ttl_travels_as_an_extra_header(client_for, job_queue):
     await client_for().chat.completions.create(
-        model="gpt-4o", messages=[{"role": "user", "content": "hi"}],
+        model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}],
         extra_body={"cache_type": "exact"}, extra_headers={"X-Cache-TTL": "120"},
     )
 
@@ -227,7 +227,7 @@ async def test_x_cache_ttl_travels_as_an_extra_header(client_for, job_queue):
 async def test_an_invalid_x_cache_ttl_raises_bad_request(client_for):
     with pytest.raises(openai.BadRequestError) as exc_info:
         await client_for().chat.completions.create(
-            model="gpt-4o", messages=[{"role": "user", "content": "hi"}], extra_headers={"X-Cache-TTL": "abc"},
+            model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}], extra_headers={"X-Cache-TTL": "abc"},
         )
 
     assert exc_info.value.param == "X-Cache-TTL"
@@ -237,7 +237,7 @@ async def test_the_answer_is_returned_even_when_the_cache_write_fails(client_for
     job_queue.create_job.side_effect = ConnectionError("redis down")
 
     completion = await client_for().chat.completions.create(
-        model="gpt-4o", messages=[{"role": "user", "content": "Capital of France?"}], extra_body={"cache_type": "exact"},
+        model="gpt-6.2-sol", messages=[{"role": "user", "content": "Capital of France?"}], extra_body={"cache_type": "exact"},
     )
 
     assert completion.choices[0].message.content == "Paris."
@@ -248,7 +248,7 @@ async def test_an_unexpected_bug_raises_internal_server_error_with_an_openai_bod
     provider.error = KeyError("something internal")
 
     with pytest.raises(openai.InternalServerError) as exc_info:
-        await client_for().chat.completions.create(model="gpt-4o", messages=[{"role": "user", "content": "hi"}])
+        await client_for().chat.completions.create(model="gpt-6.2-sol", messages=[{"role": "user", "content": "hi"}])
 
     assert exc_info.value.status_code == 500
     assert exc_info.value.code == "internal_error"

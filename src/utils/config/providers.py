@@ -1,21 +1,21 @@
 from src.utils.types import LLMProvider
 
 ROUTING_TABLE = {
-    # OpenAI
-    "gpt-4o": {"provider": LLMProvider.OPENAI, "model": "gpt-4o"},
-    "gpt-4o-mini": {"provider": LLMProvider.OPENAI, "model": "gpt-4o-mini"},
-    "gpt-4-turbo": {"provider": LLMProvider.OPENAI, "model": "gpt-4-turbo"},
-    "gpt-3.5-turbo": {"provider": LLMProvider.OPENAI, "model": "gpt-3.5-turbo"},
-    "o1": {"provider": LLMProvider.OPENAI, "model": "o1"},
-    "o3-mini": {"provider": LLMProvider.OPENAI, "model": "o3-mini"},
+    # OpenAI (GPT-6 series, as of Dec 2026)
+    "gpt-6.2-sol": {"provider": LLMProvider.OPENAI, "model": "gpt-6.2-sol"},
+    "gpt-6.1-terra": {"provider": LLMProvider.OPENAI, "model": "gpt-6.1-terra"},
+    "gpt-6-luna": {"provider": LLMProvider.OPENAI, "model": "gpt-6-luna"},
 
-    # Anthropic
-    "claude-opus-4-6": {"provider": LLMProvider.ANTHROPIC, "model": "claude-opus-4-6"},
-    "claude-sonnet-4-6": {"provider": LLMProvider.ANTHROPIC, "model": "claude-sonnet-4-6"},
-    "claude-haiku-4-5": {"provider": LLMProvider.ANTHROPIC, "model": "claude-haiku-4-5-20251001"},
+    # Anthropic (Claude 5.x series, as of Dec 2026)
+    "claude-opus-5-6": {"provider": LLMProvider.ANTHROPIC, "model": "claude-opus-5-6"},
+    "claude-sonnet-5-6": {"provider": LLMProvider.ANTHROPIC, "model": "claude-sonnet-5-6"},
+    "claude-haiku-5-5": {"provider": LLMProvider.ANTHROPIC, "model": "claude-haiku-5-5"},
+    "claude-fable-5-2": {"provider": LLMProvider.ANTHROPIC, "model": "claude-fable-5-2"},
 
-    # Gemini
-    "gemini-3.8-flash": {"provider": LLMProvider.GEMINI, "model": "gemini-3.8-flash"},
-    # still the newest Flash-Lite for text (3.8 only has a text-to-speech Lite)
+    # Gemini (Gemini 4 series, as of Dec 2026)
+    "gemini-4-neon": {"provider": LLMProvider.GEMINI, "model": "gemini-4-neon"},
+    "gemini-4-hydrogen": {"provider": LLMProvider.GEMINI, "model": "gemini-4-hydrogen"},
+    "gemini-4-carbon": {"provider": LLMProvider.GEMINI, "model": "gemini-4-carbon"},
+    "gemini-helium": {"provider": LLMProvider.GEMINI, "model": "gemini-helium"},
     "gemini-3.5-flash-lite": {"provider": LLMProvider.GEMINI, "model": "gemini-3.5-flash-lite"},
 }
