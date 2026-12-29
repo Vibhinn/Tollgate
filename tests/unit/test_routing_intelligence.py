@@ -182,14 +182,3 @@ async def test_classify_still_serves_cache_hits_when_classifier_unavailable():
     result = await layer.classify("solve this equation")
 
     assert result == "REASONING"
-
-
-def test_shutdown_clears_agent_and_marks_unavailable():
-    layer = RoutingIntelligenceLayer.__new__(RoutingIntelligenceLayer)
-    layer.agent = MagicMock()
-    layer._available = True
-
-    layer.shutdown()
-
-    assert layer.agent is None
-    assert layer.available is False

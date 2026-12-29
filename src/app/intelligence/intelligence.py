@@ -59,10 +59,6 @@ class RoutingIntelligenceLayer:
     def available(self) -> bool:
         return self._available
 
-    def shutdown(self) -> None:
-        self.agent = None
-        self._available = False
-
     async def classify(self, user_message: str) -> str:
         try:
             request_embedding = await self.embedding_model_repo.create_vector_embeddings(user_message)
