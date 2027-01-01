@@ -1,5 +1,6 @@
 .venv
 .idea
+.sonar
 config.ini
 __pycache__/
 *.py[cod]
