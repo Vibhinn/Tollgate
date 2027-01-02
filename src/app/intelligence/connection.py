@@ -13,12 +13,16 @@ if TYPE_CHECKING:
     from src.utils.config import Config
     from src.utils.types import APPLICATION_INTELLIGENCE_PROVIDER
 
-# Minimal questions dict for warmup pass - warms up tokenizer and PyTorch kernels
 _WARMUP_QUESTIONS = {
     "category": {
         "type": "choice",
         "instructions": "Which category best fits this request?",
-        "criteria": {"SIMPLE": "simple", "CODE": "code"},
+        "criteria": {
+            "SIMPLE": "factual lookups, definitions, basic how-to questions, simple programming syntax questions",
+            "CODE": "debugging a stack trace or error, or asking for code to solve a specific problem",
+            "REASONING": "requires multi-step thinking, an in-depth explanation, or a philosophical or rhetorical question",
+            "CREATIVE": "asks to generate, imagine, or write something new, or describes a hypothetical scenario",
+        },
     }
 }
 

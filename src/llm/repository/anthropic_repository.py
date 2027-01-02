@@ -19,15 +19,21 @@ class AnthropicRepository(LLMRepositoryInterface):
         system_prompt, conversation = UserRequestFormat.to_anthropic_messages(messages)
         optional_params = {
             "system": system_prompt,
-            "temperature": params.temperature,
-            "top_p": params.top_p,
             "stop_sequences": params.stop,
         }
+        # temperature and top_p moved to extra_body in newer Anthropic SDK
+        extra_body = {}
+        if params.temperature is not None:
+            extra_body["temperature"] = params.temperature
+        if params.top_p is not None:
+            extra_body["top_p"] = params.top_p
+
         try:
             response = await self.anthropic_client.messages.create(
                 model=model_name,
                 messages=conversation,
                 max_tokens=params.max_tokens or DEFAULT_MAX_TOKENS,
+                extra_body=extra_body if extra_body else None,
                 **{name: value for name, value in optional_params.items() if value is not None},
             )
 
