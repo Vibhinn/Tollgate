@@ -5,20 +5,22 @@ from src.app.intelligence.intelligence import (
     RoutingIntelligenceLayer,
     _CLASSIFICATION_QUESTIONS,
 )
+from src.app.intelligence.connection import IntelligenceConnection
 
 
 def make_laya_result(category: str):
     return {"answers": {"category": {"choice": category}}}
 
 
-def make_layer(classify_response=None, classify_concurrency=1):
+def make_layer(classify_response=None, classify_concurrency=1, available=True):
     # Bypass __init__ so unit tests never load the real Laya weights from disk/Hub.
     layer = RoutingIntelligenceLayer.__new__(RoutingIntelligenceLayer)
     layer.agent = MagicMock()
-    layer._available = True
     layer._classify_semaphore = asyncio.Semaphore(classify_concurrency)
     if classify_response is not None:
         layer.agent.predict.return_value = make_laya_result(classify_response)
+    # Mock the class-level availability check
+    IntelligenceConnection._classifier_available = available
     return layer
 
 
@@ -81,34 +83,8 @@ async def test_classify_respects_a_higher_configured_concurrency_cap():
     assert max_concurrent == 3
 
 
-def test_init_loads_and_warms_up_laya_at_startup():
-    repo_factory = MagicMock()
-    fake_agent = MagicMock()
-
-    with patch("src.app.intelligence.intelligence.laya.load", return_value=fake_agent) as mock_load:
-        layer = RoutingIntelligenceLayer()
-
-    mock_load.assert_called_once()
-    fake_agent.predict.assert_called_once_with("warm up", _CLASSIFICATION_QUESTIONS)
-    assert layer.available is True
-    assert layer.agent is fake_agent
-
-
-def test_init_degrades_gracefully_instead_of_crashing_when_laya_fails_to_load():
-    """A missing/broken Laya load must degrade "smart" routing, not take down the
-    whole gateway - RouterRepository depends on this class."""
-    repo_factory = MagicMock()
-
-    with patch("src.app.intelligence.intelligence.laya.load", side_effect=RuntimeError("offline")):
-        layer = RoutingIntelligenceLayer()
-
-    assert layer.available is False
-    assert layer.agent is None
-
-
 async def test_classify_falls_back_to_simple_when_classifier_unavailable():
-    layer = make_layer()
-    layer._available = False
+    layer = make_layer(available=False)
     layer.agent = None
 
     result = await layer.classify("write me a poem")

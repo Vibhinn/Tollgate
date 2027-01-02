@@ -7,7 +7,7 @@ from starlette.exceptions import HTTPException
 from src.app.injector import container
 from src.app.migrations import BaseMigration
 from src.app.factory import ApplicationRepositoryFactory
-from src.app.intelligence import RoutingIntelligenceLayer
+from src.app.intelligence import RoutingIntelligenceLayer, IntelligenceConnection
 from src.app.helpers import TollgateResponseBuilder, MetricsEventsSnapshotManager
 from src.app.adapters import ChatAdapter, ModelsAdapter, MetricsAdapter, AdminAdapter, RouterAdapter
 
@@ -154,4 +154,5 @@ class Builder:
     def __create_and_initialize_connections(self):
         CacheConnection.initialize(self.config)
         LLMConnection.initialize(self.config)
+        IntelligenceConnection.initialize(self.config)
         JobQueueConnection.initialize()

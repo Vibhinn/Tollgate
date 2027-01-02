@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from src.llm.connection import LLMConnection
+from src.app.intelligence.connection import IntelligenceConnection
 from src.app.intelligence.model2vec_repository import Model2VecRepository
 
 
@@ -11,7 +11,7 @@ from src.app.intelligence.model2vec_repository import Model2VecRepository
 def embedding_model(monkeypatch):
     model = MagicMock()
     model.encode.return_value = np.zeros((1, 256))
-    monkeypatch.setattr(LLMConnection, "get_connection", classmethod(lambda cls, p: model))
+    monkeypatch.setattr(IntelligenceConnection, "get_connection", classmethod(lambda cls, m: model))
     return model
 
 

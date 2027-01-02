@@ -4,15 +4,16 @@ import asyncio
 from typing import override, TYPE_CHECKING
 
 from src.app.ports import VectorEmbeddingRepositoryInterface
-from src.utils.types import LLMProvider
-from src.llm.connection import LLMConnection
+from src.app.intelligence.connection import IntelligenceConnection
+from src.utils.types import ApplicationIntelligenceProvider
 
 if TYPE_CHECKING:
     from numpy import ndarray
 
+
 class Model2VecRepository(VectorEmbeddingRepositoryInterface):
     def __init__(self):
-        self.embedding_model = LLMConnection.get_connection(LLMProvider.EMBEDDING)
+        self.embedding_model = IntelligenceConnection.get_connection(ApplicationIntelligenceProvider.EMBEDDING)
 
     @override
     async def create_vector_embeddings(self, content: str) -> ndarray:

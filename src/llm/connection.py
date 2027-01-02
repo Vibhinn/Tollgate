@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from typing import overload, Literal, TYPE_CHECKING
 
-from .providers import providers, embedding_model
+from .providers import providers
 
 from openai import AsyncOpenAI
 from anthropic import AsyncAnthropic
 from google import genai
-from model2vec import StaticModel
 
 from src.utils.types import (ConfigurationEnums, LLMProvider, ConfigurationSection,
                              ConfigurationOption, ConfigurationValue)
@@ -38,8 +37,6 @@ class LLMConnection:
             factory = providers.get(provider)
             cls._connections[provider] = factory(configured_api_key)
 
-        cls._connections[LLMProvider.EMBEDDING] = embedding_model[LLMProvider.EMBEDDING](config)
-
     @classmethod
     def _initialize_self_hosted_models(cls, config: Config, aliases: dict) -> None:
         factory = providers[LLMProvider.SELF_HOSTED]
@@ -69,12 +66,8 @@ class LLMConnection:
     @classmethod
     def get_connection(cls, provider: Literal[LLMProvider.GEMINI]) -> genai.Client: ...
 
-    @overload
     @classmethod
-    def get_connection(cls, provider: Literal[LLMProvider.EMBEDDING]) -> StaticModel: ...
-
-    @classmethod
-    def get_connection(cls, provider: LLM_PROVIDER) -> AsyncOpenAI | AsyncAnthropic | genai.Client | StaticModel:
+    def get_connection(cls, provider: LLM_PROVIDER) -> AsyncOpenAI | AsyncAnthropic | genai.Client:
         conn = cls._connections.get(provider)
         if not conn:
             raise ValueError(f"Provider {provider} not initialized or unknown")

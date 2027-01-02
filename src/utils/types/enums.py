@@ -9,9 +9,11 @@ class LLMProvider(StrEnum):
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     GEMINI = "gemini"
-    EMBEDDING = "embedding"
     SELF_HOSTED = "self_hosted"
 
+class ApplicationIntelligenceProvider(StrEnum):
+    CLASSIFIER = "classifier"
+    EMBEDDING = "embedding"
 
 class CacheType(StrEnum):
     EXACT = "exact"

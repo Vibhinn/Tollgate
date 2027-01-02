@@ -46,13 +46,11 @@ def test_get_connection_raises_for_unknown_provider():
         LLMConnection.get_connection("unknown-provider")
 
 
-def test_initialize_skips_unconfigured_providers(fake_config, monkeypatch):
-    monkeypatch.setattr(providers_module.StaticModel, "from_pretrained", MagicMock())
+def test_initialize_skips_unconfigured_providers(fake_config):
     config_data = {
         "models": {
             "openai": {"api_key": "NOT_CONFIGURED"},
         },
-        "embedding": {"model_name": "irrelevant-for-this-test"},
     }
     fake_config._data = config_data
 
@@ -61,31 +59,9 @@ def test_initialize_skips_unconfigured_providers(fake_config, monkeypatch):
     assert "openai" not in LLMConnection._connections
 
 
-def test_initialize_builds_embedding_model_eagerly_from_configured_model_name(fake_config, monkeypatch):
-    """Regression test: the embedding connection used to be wired to the
-    Qdrant client instead of a real embedding model. This exercises the real
-    initialize() path end-to-end (not just the providers.py lambda in
-    isolation) to prove the configured model name actually reaches
-    StaticModel.from_pretrained, and that it happens once, eagerly, during
-    initialize() rather than lazily on a request."""
-    fake_config._data = {
-        "models": {},
-        "embedding": {"model_name": "some/configured-model"},
-    }
-    fake_static_model = object()
-    from_pretrained = MagicMock(return_value=fake_static_model)
-    monkeypatch.setattr(providers_module.StaticModel, "from_pretrained", from_pretrained)
-
-    LLMConnection.initialize(fake_config)
-
-    from_pretrained.assert_called_once_with("some/configured-model", force_download=False)
-    assert LLMConnection.get_connection(LLMProvider.EMBEDDING) is fake_static_model
-
-
 def _self_hosted_config(fake_config, aliases: dict):
     fake_config._data = {
         "models": {"self_hosted": aliases},
-        "embedding": {"model_name": "irrelevant-for-this-test"},
     }
     return fake_config
 
@@ -95,7 +71,6 @@ def test_initialize_builds_a_separate_connection_per_self_hosted_alias(fake_conf
     under the single shared LLMProvider.SELF_HOSTED key, so configuring
     Ollama, then llama.cpp, then Apple FM would each silently overwrite the
     last one."""
-    monkeypatch.setattr(providers_module.StaticModel, "from_pretrained", MagicMock())
     self_hosted_factory = MagicMock(side_effect=lambda endpoint, key: f"client-for-{endpoint}")
     monkeypatch.setitem(providers_module.providers, LLMProvider.SELF_HOSTED, self_hosted_factory)
 
@@ -114,7 +89,6 @@ def test_initialize_builds_a_separate_connection_per_self_hosted_alias(fake_conf
 def test_initialize_uses_a_placeholder_api_key_when_self_hosted_model_has_none(fake_config, monkeypatch):
     """openai-python requires a non-empty api_key even when the target server
     (e.g. a local Ollama instance) ignores auth entirely."""
-    monkeypatch.setattr(providers_module.StaticModel, "from_pretrained", MagicMock())
     self_hosted_factory = MagicMock()
     monkeypatch.setitem(providers_module.providers, LLMProvider.SELF_HOSTED, self_hosted_factory)
 
@@ -128,7 +102,6 @@ def test_initialize_uses_a_placeholder_api_key_when_self_hosted_model_has_none(f
 
 
 def test_initialize_uses_the_real_api_key_when_self_hosted_model_has_one(fake_config, monkeypatch):
-    monkeypatch.setattr(providers_module.StaticModel, "from_pretrained", MagicMock())
     self_hosted_factory = MagicMock()
     monkeypatch.setitem(providers_module.providers, LLMProvider.SELF_HOSTED, self_hosted_factory)
 
@@ -145,7 +118,6 @@ def test_initialize_registers_each_self_hosted_alias_into_the_routing_table(fake
     """Self-hosted models are user-defined at setup time, so they can't be
     hardcoded into ROUTING_TABLE like the built-in cloud models - they must
     be merged in dynamically so routing can resolve them by alias."""
-    monkeypatch.setattr(providers_module.StaticModel, "from_pretrained", MagicMock())
     monkeypatch.setitem(providers_module.providers, LLMProvider.SELF_HOSTED, MagicMock())
 
     _self_hosted_config(fake_config, {

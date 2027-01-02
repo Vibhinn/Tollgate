@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 
-import laya
+from src.app.intelligence.connection import IntelligenceConnection
+from src.utils.types import ApplicationIntelligenceProvider
+
 
 _CLASSIFICATION_QUESTIONS = {
     "category": {
@@ -18,32 +19,18 @@ _CLASSIFICATION_QUESTIONS = {
     }
 }
 
+
 class RoutingIntelligenceLayer:
     def __init__(self):
         self._classify_semaphore = asyncio.Semaphore()
-        try:
-            self.agent = laya.load(fast=True, compile=True)
-            self._available = True
-
-            # Run a warmup pass at startup so tokenizer and PyTorch/device kernels are ready before traffic arrives.
-            self.agent.predict("warm up", _CLASSIFICATION_QUESTIONS)
-
-        except Exception as exc:
-            self.agent = None
-            self._available = False
-            print(
-                f"WARNING: routing intelligence model failed to load ({exc}). "
-                f"\"smart\" routing will fall back to the SIMPLE tier "
-                "until this is fixed and the gateway is restarted.",
-                file=sys.stderr,
-            )
+        self.agent = IntelligenceConnection.get_connection(ApplicationIntelligenceProvider.CLASSIFIER)
 
     @property
     def available(self) -> bool:
-        return self._available
+        return IntelligenceConnection.classifier_available()
 
     async def classify(self, user_message: str) -> str:
-        if not self._available or self.agent is None:
+        if not self.available or self.agent is None:
             return "SIMPLE"
 
         loop = asyncio.get_running_loop()

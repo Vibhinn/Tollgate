@@ -4,6 +4,7 @@ from .enums import (
     LLMProvider,
     CacheType,
     ApplicationRepositoryType,
+    ApplicationIntelligenceProvider,
     RedisStreamName,
     VectorRepositoryCollection,
     ConfigurationSection,
@@ -59,8 +60,14 @@ LLM_PROVIDER = Literal[
     LLMProvider.OPENAI,
     LLMProvider.ANTHROPIC,
     LLMProvider.GEMINI,
-    LLMProvider.EMBEDDING,
 ]
+
+APPLICATION_INTELLIGENCE_PROVIDER = Literal[
+    ApplicationIntelligenceProvider.CLASSIFIER,
+    ApplicationIntelligenceProvider.EMBEDDING
+]
+
+
 QUEUE_TYPE = Literal[QueueType.REDIS_STREAM]
 
 CACHE_TYPE = Literal[CacheType.EXACT, CacheType.SEMANTIC]
