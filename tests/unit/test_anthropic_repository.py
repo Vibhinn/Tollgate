@@ -62,7 +62,7 @@ async def test_invoke_moves_system_and_developer_messages_into_the_system_param(
         ],
         max_tokens=4096,
         system="Reply in French.\n\nBe brief.",
-        temperature=0.2,
+        extra_body={"temperature": 0.2},
     )
 
 
@@ -73,8 +73,8 @@ async def test_invoke_defaults_max_tokens_because_anthropic_requires_it(anthropi
         model="claude-sonnet-4-6",
         messages=[{"role": "user", "content": "hello"}],
         max_tokens=4096,
-        top_p=0.5,
         stop_sequences=["END"],
+        extra_body={"top_p": 0.5},
     )
 
 

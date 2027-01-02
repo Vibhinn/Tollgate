@@ -29,13 +29,16 @@ class AnthropicRepository(LLMRepositoryInterface):
             extra_body["top_p"] = params.top_p
 
         try:
-            response = await self.anthropic_client.messages.create(
-                model=model_name,
-                messages=conversation,
-                max_tokens=params.max_tokens or DEFAULT_MAX_TOKENS,
-                extra_body=extra_body if extra_body else None,
+            create_kwargs = {
+                "model": model_name,
+                "messages": conversation,
+                "max_tokens": params.max_tokens or DEFAULT_MAX_TOKENS,
                 **{name: value for name, value in optional_params.items() if value is not None},
-            )
+            }
+            if extra_body:
+                create_kwargs["extra_body"] = extra_body
+
+            response = await self.anthropic_client.messages.create(**create_kwargs)
 
             return LLMInvocationResult(
                 # a refusal can come back with no content blocks at all
