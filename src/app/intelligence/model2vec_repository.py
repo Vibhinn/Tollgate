@@ -5,7 +5,7 @@ from typing import override, TYPE_CHECKING
 
 from src.app.ports import VectorEmbeddingRepositoryInterface
 from src.utils.types import LLMProvider
-from ..connection import LLMConnection
+from src.llm.connection import LLMConnection
 
 if TYPE_CHECKING:
     from numpy import ndarray

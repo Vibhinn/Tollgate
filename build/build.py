@@ -23,8 +23,8 @@ from src.cache.repository import RedisRepository, QdrantRepository, RedisRanking
 from src.jobs import JobQueueConnection, RedisStreamRepository, MetricsAggregator
 from src.jobs.helpers import AddToCacheHelper, AnalyticsHelper
 
-from src.llm.repository import Model2VecRepository
 from src.llm import LLMConnection, LLMRepositoryFactory
+from src.app.intelligence import Model2VecRepository
 
 from src.router import RouterRepository
 

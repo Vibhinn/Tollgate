@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from src.llm.connection import LLMConnection
-from src.llm.repository.model2vec_repository import Model2VecRepository
+from src.app.intelligence.model2vec_repository import Model2VecRepository
 
 
 @pytest.fixture

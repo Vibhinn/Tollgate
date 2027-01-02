@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from src.app.intelligence.intelligence import (
     RoutingIntelligenceLayer,
@@ -11,11 +11,9 @@ def make_laya_result(category: str):
     return {"answers": {"category": {"choice": category}}}
 
 
-def make_layer(embedding_repo=None, vector_cache_repo=None, classify_response=None, classify_concurrency=1):
+def make_layer(classify_response=None, classify_concurrency=1):
     # Bypass __init__ so unit tests never load the real Laya weights from disk/Hub.
     layer = RoutingIntelligenceLayer.__new__(RoutingIntelligenceLayer)
-    layer.embedding_model_repo = embedding_repo or AsyncMock()
-    layer.vector_cache_repo = vector_cache_repo or AsyncMock()
     layer.agent = MagicMock()
     layer._available = True
     layer._classify_semaphore = asyncio.Semaphore(classify_concurrency)
@@ -24,59 +22,19 @@ def make_layer(embedding_repo=None, vector_cache_repo=None, classify_response=No
     return layer
 
 
-async def test_classify_returns_a_cache_hit_as_the_plain_category_string():
-    """classify() must hand back the category string itself - downstream
-    consumers (resolve_smart_model) crash on anything else."""
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = "REASONING"
-    layer = make_layer(embedding_repo, vector_cache_repo)
-
-    result = await layer.classify("solve this equation")
-
-    assert result == "REASONING"
-    layer.agent.predict.assert_not_called()
-
-
-async def test_classify_returns_a_plain_string_on_a_cache_miss_and_caches_it():
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = None
-    layer = make_layer(embedding_repo, vector_cache_repo, classify_response="CREATIVE")
+async def test_classify_returns_category_string():
+    layer = make_layer(classify_response="CREATIVE")
 
     result = await layer.classify("write me a poem")
 
     assert result == "CREATIVE"
     layer.agent.predict.assert_called_once_with("write me a poem", _CLASSIFICATION_QUESTIONS)
-    vector_cache_repo.save.assert_awaited_once_with(
-        "embedding-vector", "intelligence_classifier_cache", "write me a poem", "CREATIVE"
-    )
-
-
-async def test_classify_still_works_when_vector_cache_is_unavailable():
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.side_effect = RuntimeError("qdrant down")
-    layer = make_layer(embedding_repo, vector_cache_repo, classify_response="CODE")
-
-    result = await layer.classify("fix this traceback")
-
-    assert result == "CODE"
-    layer.agent.predict.assert_called_once_with("fix this traceback", _CLASSIFICATION_QUESTIONS)
-    vector_cache_repo.save.assert_not_awaited()
 
 
 async def test_classify_caps_concurrent_laya_calls_to_the_configured_limit():
     """classify() bounds concurrent Laya forward passes via _classify_semaphore
     and runs them off the event loop in an executor."""
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = None
-    layer = make_layer(embedding_repo, vector_cache_repo, classify_concurrency=1)
+    layer = make_layer(classify_concurrency=1)
 
     concurrent_calls = 0
     max_concurrent = 0
@@ -100,11 +58,7 @@ async def test_classify_caps_concurrent_laya_calls_to_the_configured_limit():
 
 
 async def test_classify_respects_a_higher_configured_concurrency_cap():
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = None
-    layer = make_layer(embedding_repo, vector_cache_repo, classify_concurrency=3)
+    layer = make_layer(classify_concurrency=3)
 
     concurrent_calls = 0
     max_concurrent = 0
@@ -129,7 +83,6 @@ async def test_classify_respects_a_higher_configured_concurrency_cap():
 
 def test_init_loads_and_warms_up_laya_at_startup():
     repo_factory = MagicMock()
-    repo_factory.get_repo.return_value = AsyncMock()
     fake_agent = MagicMock()
 
     with patch("src.app.intelligence.intelligence.laya.load", return_value=fake_agent) as mock_load:
@@ -145,7 +98,6 @@ def test_init_degrades_gracefully_instead_of_crashing_when_laya_fails_to_load():
     """A missing/broken Laya load must degrade "smart" routing, not take down the
     whole gateway - RouterRepository depends on this class."""
     repo_factory = MagicMock()
-    repo_factory.get_repo.return_value = AsyncMock()
 
     with patch("src.app.intelligence.intelligence.laya.load", side_effect=RuntimeError("offline")):
         layer = RoutingIntelligenceLayer(repo_factory)
@@ -155,30 +107,10 @@ def test_init_degrades_gracefully_instead_of_crashing_when_laya_fails_to_load():
 
 
 async def test_classify_falls_back_to_simple_when_classifier_unavailable():
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = None
-    layer = make_layer(embedding_repo, vector_cache_repo)
+    layer = make_layer()
     layer._available = False
     layer.agent = None
 
     result = await layer.classify("write me a poem")
 
     assert result == "SIMPLE"
-
-
-async def test_classify_still_serves_cache_hits_when_classifier_unavailable():
-    """A cache hit never touches Laya at all, so it should keep working even when
-    the classifier failed to initialize."""
-    embedding_repo = AsyncMock()
-    embedding_repo.create_vector_embeddings.return_value = "embedding-vector"
-    vector_cache_repo = AsyncMock()
-    vector_cache_repo.search.return_value = "REASONING"
-    layer = make_layer(embedding_repo, vector_cache_repo)
-    layer._available = False
-    layer.agent = None
-
-    result = await layer.classify("solve this equation")
-
-    assert result == "REASONING"

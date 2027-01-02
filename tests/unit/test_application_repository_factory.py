@@ -8,7 +8,7 @@ from src.app.factory.repository_factory import ApplicationRepositoryFactory
 from src.cache.repository.redis_repository import RedisRepository
 from src.cache.repository.qdrant_repository import QdrantRepository
 from src.cache.repository.redis_ranking_repository import RedisRankingRepository
-from src.llm.repository.model2vec_repository import Model2VecRepository
+from src.app.intelligence.model2vec_repository import Model2VecRepository
 
 
 @pytest.fixture
