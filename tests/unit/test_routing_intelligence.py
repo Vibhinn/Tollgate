@@ -86,7 +86,7 @@ def test_init_loads_and_warms_up_laya_at_startup():
     fake_agent = MagicMock()
 
     with patch("src.app.intelligence.intelligence.laya.load", return_value=fake_agent) as mock_load:
-        layer = RoutingIntelligenceLayer(repo_factory)
+        layer = RoutingIntelligenceLayer()
 
     mock_load.assert_called_once()
     fake_agent.predict.assert_called_once_with("warm up", _CLASSIFICATION_QUESTIONS)
@@ -100,7 +100,7 @@ def test_init_degrades_gracefully_instead_of_crashing_when_laya_fails_to_load():
     repo_factory = MagicMock()
 
     with patch("src.app.intelligence.intelligence.laya.load", side_effect=RuntimeError("offline")):
-        layer = RoutingIntelligenceLayer(repo_factory)
+        layer = RoutingIntelligenceLayer()
 
     assert layer.available is False
     assert layer.agent is None

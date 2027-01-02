@@ -75,6 +75,7 @@ class Builder:
         container.register(CacheKeyBuilder, lambda: CacheKeyBuilder())
         container.register(TollgateResponseBuilder, lambda: TollgateResponseBuilder())
         container.register(MetricsEventsSnapshotManager, lambda: MetricsEventsSnapshotManager())
+        container.register(RoutingIntelligenceLayer, lambda: RoutingIntelligenceLayer())
 
         container.register(ApplicationRepositoryFactory, lambda: ApplicationRepositoryFactory(
                                                                         container.resolve(Model2VecRepository),
@@ -115,9 +116,6 @@ class Builder:
         container.register(AdminAdapter, lambda: AdminAdapter(container.resolve(Config),
                                                                         container.resolve(RedisRepository)))
 
-
-        container.register(RoutingIntelligenceLayer, lambda: RoutingIntelligenceLayer(
-                                                                        container.resolve(ApplicationRepositoryFactory)))
 
         container.register(RouterAdapter, lambda: RouterAdapter(
                                                                         container.resolve(RedisStreamRepository),
